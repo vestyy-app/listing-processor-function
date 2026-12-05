@@ -17,7 +17,7 @@ repositories {
     mavenCentral()
     maven {
         name = 'GitHubPackages'
-        url = uri('https://maven.pkg.github.com/yola-org/vestio-common')
+        url = uri('https://maven.pkg.github.com/vestyy-app/shared-core')
         content { includeGroup 'com.vestio' }
         credentials {
             username = providers.gradleProperty('gpr.user')

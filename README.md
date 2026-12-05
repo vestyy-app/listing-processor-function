@@ -135,7 +135,7 @@ GitHub Actions CI is configured in `.github/workflows/ci.yml`.
 - **Pushes to `main`:** After the release gate and verification jobs succeed, the workflow runs the release jobs:
   1. `docker`: Builds and pushes the Docker container image to Amazon ECR.
   2. `tag`: Creates and pushes the git release tag.
-  3. `infra-bump`: Opens a PR against `yola-org/aws-infra` to bump `listing_processor_image_tag`.
+  3. `infra-bump`: Opens a PR against `vestyy-app/cloud-infrastructure` to bump `listing_processor_image_tag`.
 
 
 ## Shared notification contract
@@ -167,7 +167,7 @@ gpr.key=YOUR_TOKEN_WITH_READ_PACKAGES
 
 Alternatively, set `GITHUB_ACTOR` and `PACKAGES_READ_TOKEN` (or `GITHUB_TOKEN`).
 CI passes `PACKAGES_READ_TOKEN`, falling back to `INFRA_GITHUB_TOKEN`. Configure
-a token with `read:packages` and access to the `yola-org/vestio-common` package.
+a token with `read:packages` and access to the `vestyy-app/shared-core` package.
 The reusable Gradle workflows in `shared-workflows` must include package authentication.
 
 ## Listing publication email
