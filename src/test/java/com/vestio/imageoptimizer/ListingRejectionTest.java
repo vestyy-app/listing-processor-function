@@ -4,26 +4,28 @@ import com.vestio.common.entity.Notification;
 import com.vestio.common.entity.enums.NotificationType;
 import com.vestio.common.event.Event;
 import com.vestio.common.publisher.AppSyncEventsPublisher;
-import tools.jackson.databind.json.JsonMapper;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.cfg.Configuration;
 import org.junit.jupiter.api.Test;
-
-import java.time.Instant;
-import java.util.List;
-import java.util.UUID;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.ApplicationEventPublisher;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ListingRejectionTest {
-    @Test
-    void notifiesOwnerOnRejectionWithRetriesAndIgnoresDuplicateAndObsoleteMessages() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void notifiesOwnerOnRejectionWithRetriesAndIgnoresDuplicateAndObsoleteMessages(boolean storeListing) {
         UUID listingId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         UUID oldAsset = UUID.randomUUID();
@@ -37,8 +39,16 @@ class ListingRejectionTest {
                 .setProperty("hibernate.connection.url", "jdbc:h2:mem:rejected-" + listingId + ";MODE=PostgreSQL")
                 .setProperty("hibernate.hbm2ddl.auto", "create-drop").buildSessionFactory()) {
             factory.inTransaction(session -> {
+                if (storeListing) {
+                    UUID storeId = UUID.randomUUID();
+                    session.createNativeMutationQuery("CREATE TABLE stores(id UUID PRIMARY KEY, owner_id UUID NOT NULL)").executeUpdate();
+                    session.createNativeMutationQuery("INSERT INTO stores(id,owner_id) VALUES (:id,:owner)").setParameter("id", storeId).setParameter("owner", userId).executeUpdate();
+                    session.createNativeMutationQuery("INSERT INTO listings(id,status,title,store_id) VALUES (:id,'AWAITING_ASSETS','Shirt',:store)")
+                            .setParameter("id", listingId).setParameter("store", storeId).executeUpdate();
+                } else {
                 session.createNativeMutationQuery("INSERT INTO listings(id,status,title,user_id) VALUES (:id,'AWAITING_ASSETS','Shirt',:user)")
                         .setParameter("id", listingId).setParameter("user", userId).executeUpdate();
+                }
                 session.createNativeMutationQuery("INSERT INTO listing_asset_keys(listing_id,position,asset_key) VALUES (:id,0,:asset)")
                         .setParameter("id", listingId).setParameter("asset", currentAsset).executeUpdate();
             });
@@ -98,7 +108,7 @@ class ListingRejectionTest {
             return notification;
         });
         return new ListingStatusUpdater(session, optimizer,
-                new NotificationService(repository, JsonMapper.builder().build(), publisher), mock(org.springframework.context.ApplicationEventPublisher.class));
+                new NotificationService(repository, JsonMapper.builder().build(), publisher), mock(ApplicationEventPublisher.class));
     }
 
     private static String status(Session session) {

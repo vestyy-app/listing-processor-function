@@ -2,20 +2,20 @@ package com.vestio.imageoptimizer;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.UUID;
-import java.util.List;
 
 @Service
 class ListingStatusUpdater {
     private final EntityManager entityManager;
     private final ImageOptimizer optimizer;
     private final NotificationService notificationService;
-    private final org.springframework.context.ApplicationEventPublisher events;
+    private final ApplicationEventPublisher events;
 
-    ListingStatusUpdater(EntityManager entityManager, ImageOptimizer optimizer, NotificationService notificationService, org.springframework.context.ApplicationEventPublisher events) {
+    ListingStatusUpdater(EntityManager entityManager, ImageOptimizer optimizer, NotificationService notificationService, ApplicationEventPublisher events) {
         this.entityManager = entityManager;
         this.optimizer = optimizer;
         this.notificationService = notificationService;
@@ -35,7 +35,7 @@ class ListingStatusUpdater {
         OptimizerListing listing = entityManager.find(OptimizerListing.class, listingId, LockModeType.PESSIMISTIC_WRITE);
         if (listing != null && listing.isAwaitingAssets() && listing.assetKeys().contains(rejectedAsset)) {
             listing.markRejectedContent();
-            notificationService.notifyUserListingRefused(listing.userId(), listing.title(), listingId);
+            notificationService.notifyUserListingRefused(ownerId(listing), listing.title(), listingId);
         }
     }
 
@@ -48,13 +48,20 @@ class ListingStatusUpdater {
         }
         if (listing.assetKeys().stream().allMatch(assetId -> optimizer.ensureListingAssetRenditions(listingId, assetId))) {
             listing.markAvailable();
-            var notification = notificationService.notifyUserListingPublished(listing.userId(), listing.title(), listingId);
+            UUID ownerId = ownerId(listing);
+            var notification = notificationService.notifyUserListingPublished(ownerId, listing.title(), listingId);
             // Snapshot recipient inside this transaction; delivery starts only after commit.
             var recipients = entityManager.createNativeQuery("SELECT email FROM users WHERE id = :id", String.class)
-                    .setParameter("id", listing.userId()).getResultList();
+                    .setParameter("id", ownerId).getResultList();
             if (!recipients.isEmpty()) {
                 events.publishEvent(new ListingPublishedEmail(notification.getId(), (String) recipients.getFirst(), listingId, listing.title()));
             }
         }
     }
+    private UUID ownerId(OptimizerListing listing) {
+        if (listing.userId() != null) return listing.userId();
+        return (UUID) entityManager.createNativeQuery("SELECT owner_id FROM stores WHERE id = :id", UUID.class)
+                .setParameter("id", listing.storeId()).getSingleResult();
+    }
+
 }

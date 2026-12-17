@@ -1,30 +1,33 @@
 package com.vestio.imageoptimizer;
 
-import org.hibernate.SessionFactory;
-import tools.jackson.databind.json.JsonMapper;
-
-import org.hibernate.Session;
-
 import com.vestio.common.entity.Notification;
 import com.vestio.common.entity.enums.NotificationType;
 import com.vestio.common.publisher.AppSyncEventsPublisher;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import org.hibernate.cfg.Configuration;
-import org.junit.jupiter.api.Test;
-import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
-import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
-import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import java.lang.reflect.Proxy;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import tools.jackson.databind.json.JsonMapper;
+
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 class ListingStatusUpdaterTest {
     private static ImageModeration moderation() {
@@ -33,9 +36,10 @@ class ListingStatusUpdaterTest {
         return moderation;
     }
 
-    @Test
-    void publishesListingOnlyWhenEveryAssetIsReadyAndDoesNotDuplicateNotification() {
-        var events = mock(org.springframework.context.ApplicationEventPublisher.class);
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void publishesListingOnlyWhenEveryAssetIsReadyAndDoesNotDuplicateNotification(boolean storeListing) {
+        var events = mock(ApplicationEventPublisher.class);
         UUID listingId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         UUID first = UUID.randomUUID();
@@ -50,8 +54,16 @@ class ListingStatusUpdaterTest {
             factory.inTransaction(session -> {
                 session.createNativeMutationQuery("CREATE TABLE users(id UUID PRIMARY KEY, email VARCHAR(255))").executeUpdate();
                 session.createNativeMutationQuery("INSERT INTO users(id,email) VALUES (:id,'seller@example.com')").setParameter("id", userId).executeUpdate();
+                if (storeListing) {
+                    UUID storeId = UUID.randomUUID();
+                    session.createNativeMutationQuery("CREATE TABLE stores(id UUID PRIMARY KEY, owner_id UUID NOT NULL)").executeUpdate();
+                    session.createNativeMutationQuery("INSERT INTO stores(id,owner_id) VALUES (:id,:owner)").setParameter("id", storeId).setParameter("owner", userId).executeUpdate();
+                    session.createNativeMutationQuery("INSERT INTO listings(id,status,title,store_id) VALUES (:id,'AWAITING_ASSETS','My shirt',:store)")
+                            .setParameter("id", listingId).setParameter("store", storeId).executeUpdate();
+                } else {
                 session.createNativeMutationQuery("INSERT INTO listings(id,status,title,user_id) VALUES (:id,'AWAITING_ASSETS','My shirt',:userId)")
                         .setParameter("id", listingId).setParameter("userId", userId).executeUpdate();
+                }
                 List<UUID> assets = List.of(first, second);
                 for (int i = 0; i < assets.size(); i++) {
                     session.createNativeMutationQuery("INSERT INTO listing_asset_keys(listing_id,position,asset_key) VALUES (:id,:position,:asset)")
@@ -82,7 +94,7 @@ class ListingStatusUpdaterTest {
                 assertEquals(userId, saved.getUserId());
                 assertEquals(Map.of("listingTitle", "My shirt"), saved.getPayload());
             });
-            var email = org.mockito.ArgumentCaptor.forClass(ListingPublishedEmail.class);
+            var email = ArgumentCaptor.forClass(ListingPublishedEmail.class);
             verify(events).publishEvent(email.capture());
             assertEquals(listingId, email.getValue().listingId());
             assertEquals("seller@example.com", email.getValue().recipient());
@@ -95,7 +107,7 @@ class ListingStatusUpdaterTest {
         }
     }
 
-    private static void update(Session session, ImageOptimizer optimizer, AppSyncEventsPublisher publisher, org.springframework.context.ApplicationEventPublisher events, UUID listingId) {
+    private static void update(Session session, ImageOptimizer optimizer, AppSyncEventsPublisher publisher, ApplicationEventPublisher events, UUID listingId) {
         NotificationRepository repository = mock(NotificationRepository.class);
         when(repository.saveAndFlush(any(Notification.class))).thenAnswer(invocation -> {
             Notification notification = invocation.getArgument(0);

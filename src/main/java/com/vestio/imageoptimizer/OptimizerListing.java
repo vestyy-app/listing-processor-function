@@ -1,21 +1,20 @@
 package com.vestio.imageoptimizer;
 
+import com.vestio.common.entity.enums.ListingStatus;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.DynamicUpdate;
-
 import java.time.Instant;
-import com.vestio.common.entity.enums.ListingStatus;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.EnumType;
 import java.util.List;
 import java.util.UUID;
+import org.hibernate.annotations.DynamicUpdate;
 
 @Entity
 @Table(name = "listings")
@@ -29,6 +28,8 @@ class OptimizerListing {
     private String title;
     @Column(name = "user_id")
     private UUID userId;
+    @Column(name = "store_id")
+    private UUID storeId;
 
     @Column(name = "updated_at")
     private Instant updatedAt;
@@ -43,6 +44,7 @@ class OptimizerListing {
     }
 
     UUID userId() { return userId; }
+    UUID storeId() { return storeId; }
     String title() { return title; }
 
     List<UUID> assetKeys() {
